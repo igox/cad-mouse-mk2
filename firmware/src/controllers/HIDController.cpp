@@ -5,40 +5,61 @@
 #include "Config.h"
 
 namespace {
-const uint8_t kHidReportDescriptor[] PROGMEM = {
-    0x05, 0x01,        // USAGE_PAGE (Generic Desktop)
-    0x09, 0x08,        // USAGE (Multi-axis Controller)
-    0xA1, 0x01,        // COLLECTION (Application)
-    0xA1, 0x00,        // COLLECTION (Physical)
-    0x85, 0x01,        // REPORT_ID (1)
-    0x16, 0xA2, 0xFE,  // LOGICAL_MINIMUM  (-350)
-    0x26, 0x5E, 0x01,  // LOGICAL_MAXIMUM  (350)
-    0x09, 0x30,        // USAGE (X)     
-    0x09, 0x31,        // USAGE (Y)
-    0x09, 0x32,        // USAGE (Z)
-    0x09, 0x33,        // USAGE (Rx)
-    0x09, 0x34,        // USAGE (Ry)
-    0x09, 0x35,        // USAGE (Rz)
-    0x75, 0x10,        // REPORT_SIZE (16)
-    0x95, 0x06,        // REPORT_COUNT (6)
-    0x81, 0x02,        // INPUT (Data,Var,Abs)
-    0xC0,              // END_COLLECTION
-    0xA1, 0x00,        // COLLECTION (Physical)
-    0x85, 0x03,        // REPORT_ID (3)
-    0x05, 0x09,        // USAGE_PAGE (Button)
-    0x19, 0x01,        // USAGE_MINIMUM (Button 1)
-    0x29, 0x02,        // USAGE_MAXIMUM (Button 2)
-    0x15, 0x00,        // LOGICAL_MINIMUM (0)
-    0x25, 0x01,        // LOGICAL_MAXIMUM (1)
-    0x75, 0x01,        // REPORT_SIZE (1)
-    0x95, 0x02,        // REPORT_COUNT (2)
-    0x81, 0x02,        // INPUT (Data,Var,Abs)
-    0x95, 0x0E,        // REPORT_COUNT (14) padding
-    0x81, 0x01,        // INPUT (Const,Array,Abs)
-    0xC0,              // END_COLLECTION
-    0xC0               // END_COLLECTION
+// 3Dconnexion-compatible descriptor:
+// Report 1 — Translation (X, Y, Z)    3x int16, full range
+// Report 2 — Rotation   (Rx, Ry, Rz)  3x int16, full range
+// Report 3 — Buttons    (32 buttons)   32x 1bit
+const uint8_t kHidReportDescriptor[] = {
+  0x05, 0x01,        // USAGE_PAGE (Generic Desktop)
+  0x09, 0x08,        // USAGE (Multi-axis Controller)
+  0xA1, 0x01,        // COLLECTION (Application)
+
+  // -- Report 1: Translation --
+  0xA1, 0x00,        // COLLECTION (Physical)
+  0x85, 0x01,        // REPORT_ID (1)
+  0x16, 0x00, 0x80,  // LOGICAL_MINIMUM (-32768)
+  0x26, 0xFF, 0x7F,  // LOGICAL_MAXIMUM (+32767)
+  0x36, 0x00, 0x80,  // PHYSICAL_MINIMUM (-32768)
+  0x46, 0xFF, 0x7F,  // PHYSICAL_MAXIMUM (+32767)
+  0x09, 0x30,        // USAGE (X)
+  0x09, 0x31,        // USAGE (Y)
+  0x09, 0x32,        // USAGE (Z)
+  0x75, 0x10,        // REPORT_SIZE (16)
+  0x95, 0x03,        // REPORT_COUNT (3)
+  0x81, 0x02,        // INPUT (Data,Var,Abs)
+  0xC0,              // END_COLLECTION
+
+  // -- Report 2: Rotation --
+  0xA1, 0x00,        // COLLECTION (Physical)
+  0x85, 0x02,        // REPORT_ID (2)
+  0x16, 0x00, 0x80,  // LOGICAL_MINIMUM (-32768)
+  0x26, 0xFF, 0x7F,  // LOGICAL_MAXIMUM (+32767)
+  0x36, 0x00, 0x80,  // PHYSICAL_MINIMUM (-32768)
+  0x46, 0xFF, 0x7F,  // PHYSICAL_MAXIMUM (+32767)
+  0x09, 0x33,        // USAGE (Rx)
+  0x09, 0x34,        // USAGE (Ry)
+  0x09, 0x35,        // USAGE (Rz)
+  0x75, 0x10,        // REPORT_SIZE (16)
+  0x95, 0x03,        // REPORT_COUNT (3)
+  0x81, 0x02,        // INPUT (Data,Var,Abs)
+  0xC0,              // END_COLLECTION
+
+  // -- Report 3: Buttons --
+  0xA1, 0x00,        // COLLECTION (Physical)
+  0x85, 0x03,        // REPORT_ID (3)
+  0x05, 0x09,        // USAGE_PAGE (Button)
+  0x19, 0x01,        // USAGE_MINIMUM (Button 1)
+  0x29, 0x20,        // USAGE_MAXIMUM (Button 32)
+  0x15, 0x00,        // LOGICAL_MINIMUM (0)
+  0x25, 0x01,        // LOGICAL_MAXIMUM (1)
+  0x75, 0x01,        // REPORT_SIZE (1)
+  0x95, 0x20,        // REPORT_COUNT (32)
+  0x81, 0x02,        // INPUT (Data,Var,Abs)
+  0xC0,              // END_COLLECTION
+
+  0xC0               // END_COLLECTION (Application)
 };
-}
+}  // namespace
 
 void HIDController::begin() {
   if (!TinyUSBDevice.isInitialized()) {
@@ -51,43 +72,57 @@ void HIDController::begin() {
 
 void HIDController::task() { TinyUSBDevice.task(); }
 
-HIDController::ReportAxes HIDController::makeAxesReport(const float motion[6]) {
-  ReportAxes axes{};
-  axes.x = static_cast<int16_t>(motion[0]);
-  axes.y = static_cast<int16_t>(motion[1]);
-  axes.z = static_cast<int16_t>(motion[2]);
-  axes.rx = static_cast<int16_t>(motion[3]);
-  axes.ry = static_cast<int16_t>(motion[4]);
-  axes.rz = static_cast<int16_t>(motion[5]);
-  return axes;
+HIDController::ReportTranslation HIDController::makeTranslationReport(const float motion[6]) {
+  return {
+    static_cast<int16_t>(motion[0]),
+    static_cast<int16_t>(motion[1]),
+    static_cast<int16_t>(motion[2]),
+  };
 }
 
-bool HIDController::axesReportChanged(const ReportAxes& axes) const {
-  return axes.x != lastSentAxes_.x ||
-         axes.y != lastSentAxes_.y ||
-         axes.z != lastSentAxes_.z ||
-         axes.rx != lastSentAxes_.rx ||
-         axes.ry != lastSentAxes_.ry ||
-         axes.rz != lastSentAxes_.rz;
+HIDController::ReportRotation HIDController::makeRotationReport(const float motion[6]) {
+  return {
+    static_cast<int16_t>(motion[3]),
+    static_cast<int16_t>(motion[4]),
+    static_cast<int16_t>(motion[5]),
+  };
 }
 
-bool HIDController::sendReports(const float motion[6], uint16_t buttonBits) {
-  const ReportAxes axes = makeAxesReport(motion);
-  const bool sendAxes = axesReportChanged(axes);
-  const bool sendButtons = (buttonBits != buttonBitsSent_);
+bool HIDController::translationChanged(const ReportTranslation& t) const {
+  return t.x  != lastSentTranslation_.x ||
+         t.y  != lastSentTranslation_.y ||
+         t.z  != lastSentTranslation_.z;
+}
 
-  if (!usbHid_.ready() || (!sendAxes && !sendButtons)) {
+bool HIDController::rotationChanged(const ReportRotation& r) const {
+  return r.rx != lastSentRotation_.rx ||
+         r.ry != lastSentRotation_.ry ||
+         r.rz != lastSentRotation_.rz;
+}
+
+bool HIDController::sendReports(const float motion[6], uint32_t buttonBits) {
+  const ReportTranslation t = makeTranslationReport(motion);
+  const ReportRotation    r = makeRotationReport(motion);
+  const bool sendTranslation = translationChanged(t);
+  const bool sendRotation    = rotationChanged(r);
+  const bool sendButtons     = (buttonBits != buttonBitsSent_);
+
+  if (!usbHid_.ready() || (!sendTranslation && !sendRotation && !sendButtons)) {
     return false;
   }
 
-  if (sendAxes) {
-    usbHid_.sendReport(0x01, &axes, sizeof(axes));
-    lastSentAxes_ = axes;
+  if (sendTranslation) {
+    usbHid_.sendReport(0x01, &t, sizeof(t));
+    lastSentTranslation_ = t;
+  }
+
+  if (sendRotation) {
+    usbHid_.sendReport(0x02, &r, sizeof(r));
+    lastSentRotation_ = r;
   }
 
   if (sendButtons) {
-    ReportButtons btn{};
-    btn.bits = buttonBits & 0x0003;
+    ReportButtons btn{ buttonBits };
     usbHid_.sendReport(0x03, &btn, sizeof(btn));
     buttonBitsSent_ = buttonBits;
   }
